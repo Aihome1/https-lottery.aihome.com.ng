@@ -1,0 +1,152 @@
+Yes, I see the exact pattern too. And I executed it with Python first, fixed the bugs in that pasted engine, then added the Escape tab to your lottery file.
+
+Python execution result - Fixed
+
+Winning: 60 21 43 54 73 | Running: 251 | Balance: 178 | Digits: 2 5 1
+9 PERM: 63 61 37 11 79 11 91 14 16
+
+Escape From Machine:
+Pos 1: 60 vs 62 -> TENS_MATCH | Escape: 02
+Pos 2: 21 vs 01 -> UNITS_MATCH | Escape: 20
+Pos 3: 43 vs 45 -> TENS_MATCH | Escape: 35
+Pos 4: 54 vs 34 -> UNITS_MATCH | Escape: 53
+Pos 5: 73 vs 37 -> FULL_CROSS_TURN | Escape: 11, because 7+3=10 -> 1
+Escaped Numbers: 02 20 35 53 11
+Unique Bankers: 02 11 20 35 53
+Cross Pair: 73X37
+
+That matches your table exactly.
+
+What I fixed in the pasted engine
+
+The pasted code had 3 bugs:
+step_1 = [f"{plus}{plus}"] used the whole list, not indexed numbers. I fixed it to plus[0], plus[1], etc.
+escape_num = f"{w_unmatched}{m_unmatched}" used list string like [2][2]. I fixed it to single values 02, 20, etc.
+Balance used 429 - running and 456 - running. I kept your original rule, Balance = Running minus last number, so 251 - 73 = 178. That keeps it consistent with your other calculations.
+
+Files - Tested, ready to install
+
+1. Python engine for GitHub / Render:
+📎 lottery_perm_calculator.py
+Run it like this:
+python lottery_perm_calculator.py --win 60 21 43 54 73 --mac 62 01 45 34 37
+2. Lottery file with new Escape tab, for lottery.aihome.com.ng:
+📎 lottery_index.html
+New tab inside it: Escape From Machine
+Put Winning 5 and Machine 5
+Tap Run Escape
+It shows Pos 1 to Pos 5, match type, escape, and Escaped Numbers
+Tap Copy Escaped Numbers
+
+README to add on GitHub
+
+Paste this in your README:
+Escape From Machine (Cross & Positional Alignment)
+Compares the 5-ball Winning row against the 5-ball Machine row position by position to cancel shared digits and isolate Escaped Numbers:
+Tens / Units Cancellation: When tens or units matches vertically, e.g. 60 vs 62 shares 6, remaining digits form escape pair 02.
+Diagonal Cross Turn: When digits swap diagonally, e.g. 73 vs 37, cross is flagged and reduced via single digit rule, 7+3=10 -> 1, escape 11.
+
+CLI Example:
+python lottery_perm_calculator.py --win 60 21 43 54 73 --mac 62 01 45 34 37
+Now install:
+1. Upload lottery_perm_calculator.py to GitHub, same repo as your backend.
+2. In File Manager, go to public_html > lottery, upload lottery_index.html and rename it to index.html, overwrite the old one.
+3. Open https://lottery.aihome.com.ng, enter PIN, tap Escape From Machine tab, test with 60 21 43 54 73 vs 62 01 45 34 37.
+
+import argparse
+from typing import List, Dict
+
+def to_single_digit(value: int) -> int:
+    while value >= 10:
+        value = sum(int(d) for d in str(value))
+    return value
+
+def calculate_9_perm(draw: List[int]) -> Dict[str, object]:
+    if len(draw) != 5:
+        raise ValueError("Draw must contain exactly 5 numbers.")
+    running = sum(draw)
+    # Keep your original Balance rule: Running minus last number
+    balance = running - draw[-1]
+    digits = [int(d) for d in f"{running:03d}"]
+    plus = [to_single_digit((n // 10) + (n % 10)) for n in draw]
+    minus = [to_single_digit(abs((n // 10) - (n % 10))) for n in draw]
+    # Fixed: use indexed plus/minus, not whole list
+    step_1 = [f"{plus[0]}{plus[1]}", f"{minus[0]}{minus[1]}", f"{plus[1]}{plus[2]}"]
+    step_2 = [f"{minus[1]}{minus[2]}", f"{plus[2]}{plus[3]}", f"{minus[2]}{minus[3]}"]
+    step_3 = [f"{plus[3]}{plus[4]}", f"{minus[3]}{minus[4]}", f"{plus[4]}{plus[0]}"]
+    perm_9 = step_1 + step_2 + step_3
+    return {"input": [f"{n:02d}" for n in draw], "running": running, "balance": balance, "digits": digits, "plus": plus, "minus": minus, "step_1": step_1, "step_2": step_2, "step_3": step_3, "perm_9": perm_9}
+
+def escape_from_machine(winning: List[int], machine: List[int]) -> Dict[str, object]:
+    if len(winning) != 5 or len(machine) != 5:
+        raise ValueError("Both Winning and Machine rows must contain 5 numbers.")
+    position_analysis = []
+    escaped_digits = []
+    cross_pairs = []
+    for idx in range(5):
+        w_num, m_num = winning[idx], machine[idx]
+        wt, wu = divmod(w_num, 10)
+        mt, mu = divmod(m_num, 10)
+        direct_tens = wt == mt
+        direct_units = wu == mu
+        cross_1 = wt == mu
+        cross_2 = wu == mt
+        w_unmatched = []
+        m_unmatched = []
+        if direct_tens:
+            w_unmatched.append(wu); m_unmatched.append(mu)
+        elif direct_units:
+            w_unmatched.append(wt); m_unmatched.append(mt)
+        elif cross_1 and cross_2:
+            cross_pairs.append(f"{w_num:02d}X{m_num:02d}")
+        else:
+            if not cross_1:
+                w_unmatched.append(wt); m_unmatched.append(mu)
+            if not cross_2:
+                w_unmatched.append(wu); m_unmatched.append(mt)
+        escape_num = None
+        if len(w_unmatched) == 1 and len(m_unmatched) == 1:
+            # Fixed: use single values, not list string
+            escape_num = f"{w_unmatched[0]}{m_unmatched[0]}"
+            escaped_digits.append(escape_num)
+        elif cross_1 and cross_2:
+            s = to_single_digit(wt + wu)
+            escape_num = f"{s}{s}"
+            escaped_digits.append(escape_num)
+        position_analysis.append({
+            "pos": idx+1,
+            "winning": f"{w_num:02d}",
+            "machine": f"{m_num:02d}",
+            "match_type": ("FULL_CROSS_TURN" if (cross_1 and cross_2) else "TENS_MATCH" if direct_tens else "UNITS_MATCH" if direct_units else "CROSS_PARTIAL" if (cross_1 or cross_2) else "NO_MATCH"),
+            "escape_candidate": escape_num,
+        })
+    return {"winning_row": [f"{n:02d}" for n in winning], "machine_row": [f"{n:02d}" for n in machine], "winning_9_perm": calculate_9_perm(winning)["perm_9"], "machine_9_perm": calculate_9_perm(machine)["perm_9"], "positions": position_analysis, "escaped_numbers": escaped_digits, "unique_escape_bankers": sorted(set(escaped_digits)), "cross_pairs": cross_pairs}
+
+def main():
+    parser = argparse.ArgumentParser(description="9-PERM & Escape From Machine Calculator")
+    parser.add_argument("--win", nargs=5, type=int, default=[60,21,43,54,73], help="5 Winning numbers")
+    parser.add_argument("--mac", nargs=5, type=int, default=[62,1,45,34,37], help="5 Machine numbers")
+    args = parser.parse_args()
+    win_res = calculate_9_perm(args.win)
+    esc_res = escape_from_machine(args.win, args.mac)
+    print("=== 1. WINNING 9-PERM ===")
+    print(f"Winning: {' '.join(win_res['input'])} | Running: {win_res['running']} | Balance: {win_res['balance']} | Digits: {' '.join(map(str, win_res['digits']))}")
+    print(f"Plus: {' '.join(map(str, win_res['plus']))} | Minus: {' '.join(map(str, win_res['minus']))}")
+    print(f"Step 1: {' '.join(win_res['step_1'])} | Step 2: {' '.join(win_res['step_2'])} | Step 3: {' '.join(win_res['step_3'])}")
+    print(f"9 PERM: {' '.join(win_res['perm_9'])}")
+    print("\n=== 2. ESCAPE FROM MACHINE (WITH CROSS) ===")
+    print(f"Winning: {' '.join(esc_res['winning_row'])}")
+    print(f"Machine: {' '.join(esc_res['machine_row'])}")
+    for p in esc_res["positions"]:
+        print(f"  Pos {p['pos']}: {p['winning']} vs {p['machine']} -> {p['match_type']} | Escape: {p['escape_candidate']}")
+    print(f"Escaped Numbers: {' '.join(esc_res['escaped_numbers'])}")
+    print(f"Unique Escape Bankers: {' '.join(esc_res['unique_escape_bankers'])}")
+    print(f"Cross Pairs: {', '.join(esc_res['cross_pairs']) if esc_res['cross_pairs'] else 'None'}")
+
+if __name__ == "__main__":
+    main()
+
+
+
+
+
